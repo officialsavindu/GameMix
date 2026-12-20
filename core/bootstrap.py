@@ -37,11 +37,11 @@ def build_controller(db_path: Optional[str | Path] = None, demo: bool = False) -
 
         from adapters.spotify import SpotifyControl
         from adapters.windows_audio import WindowsSpotifyAudioAdapter
-        from adapters.windows_hotkeys import Win32HotkeyBackend
+        from adapters.windows_keyboard_hook import LowLevelKeyboardHookBackend
 
         adapter = WindowsSpotifyAudioAdapter()
         spotify = SpotifyControl()
-        hotkey_backend = Win32HotkeyBackend()
+        hotkey_backend = LowLevelKeyboardHookBackend()
 
     default = profiles.default_profile()
     engine = AudioEngine(adapter, base_volume=default.normal_volume, transition_ms=default.transition_ms)

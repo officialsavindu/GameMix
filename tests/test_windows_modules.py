@@ -8,6 +8,7 @@ import pytest
 @pytest.mark.parametrize("module", [
     "adapters.windows_audio", "adapters.windows_loopback", "adapters.windows_hotkeys",
     "adapters.windows_startup", "adapters.spotify", "adapters.process_monitor",
+    "adapters.windows_keyboard_hook",
 ])
 def test_modules_import_everywhere(module):
     importlib.import_module(module)

@@ -84,7 +84,8 @@ class GameMixController:
         if self.discord:
             self.discord.start()
         if self.hotkeys:
-            errors = self.hotkeys.apply(self.settings.get().hotkeys)
+            cfg = self.settings.get()
+            errors = self.hotkeys.apply(cfg.hotkeys, cfg.hotkey_suppress)
             self._update(hotkey_errors=dict(errors))
 
     def shutdown(self) -> None:
@@ -143,10 +144,13 @@ class GameMixController:
         elif action in UI_ACTIONS:
             self._ui_request(action)
 
-    def apply_hotkeys(self, bindings: dict[str, str]) -> dict[str, str]:
+    def apply_hotkeys(self, bindings: dict[str, str],
+                      suppress: Optional[dict[str, bool]] = None) -> dict[str, str]:
         if not self.hotkeys:
             return {}
-        errors = self.hotkeys.apply(bindings)
+        if suppress is None:
+            suppress = self.settings.get().hotkey_suppress
+        errors = self.hotkeys.apply(bindings, suppress)
         self._update(hotkey_errors=dict(errors))
         return errors
 
@@ -157,7 +161,16 @@ class GameMixController:
 
     def resume_hotkeys(self) -> None:
         if self.hotkeys:
-            self.apply_hotkeys(self.settings.get().hotkeys)
+            cfg = self.settings.get()
+            self.apply_hotkeys(cfg.hotkeys, cfg.hotkey_suppress)
+
+    @property
+    def hotkeys_support_single_keys(self) -> bool:
+        return bool(self.hotkeys and self.hotkeys.supports_single_keys)
+
+    @property
+    def hotkeys_support_blocking(self) -> bool:
+        return bool(self.hotkeys and self.hotkeys.supports_suppress)
 
     # -------------------------------------------------------------- events
     def on_speaking(self, speaking: bool) -> None:

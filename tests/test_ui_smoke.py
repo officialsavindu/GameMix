@@ -88,3 +88,41 @@ def test_close_minimises_to_tray(ui):
     assert not w.isVisible()
     w.toggle_visibility()
     assert w.isVisible()
+
+
+def test_settings_single_key_block_needs_confirmation(ui):
+    c, w, _, app = ui
+    from PySide6.QtGui import QKeySequence
+    w.go_to(2)
+    s = w.settings
+    assert "Block key" in s.notice.text()
+    s.key_edits["toggle_mute"].setKeySequence(QKeySequence("M"))
+    assert "also reaches your game" in s.key_status["toggle_mute"].text()
+    s.key_block["toggle_mute"].setChecked(True)
+    assert "Blocks M" in s.key_status["toggle_mute"].text()
+    asked = []
+    s.confirm_block = lambda keys: (asked.append(keys), False)[1]
+    s.save()
+    assert asked == [["M"]] and "Not saved" in s.save_msg.text()
+    assert c.settings.get().hotkeys["toggle_mute"] != "M"
+    s.confirm_block = lambda keys: True
+    s.save()
+    assert c.settings.get().hotkeys["toggle_mute"] == "M"
+    assert c.settings.get().hotkey_suppress["toggle_mute"] is True
+    assert "✓ Active" in s.key_status["toggle_mute"].text()
+    asked.clear()
+    s.confirm_block = lambda keys: (asked.append(keys), True)[1]
+    s.save()  # already blocked: no second confirmation
+    assert asked == []
+
+
+def test_settings_duplicate_single_keys_refused(ui):
+    c, w, _, app = ui
+    from PySide6.QtGui import QKeySequence
+    w.go_to(2)
+    s = w.settings
+    s.key_edits["toggle_mute"].setKeySequence(QKeySequence("M"))
+    s.key_edits["toggle_boost"].setKeySequence(QKeySequence("M"))
+    s.save()
+    assert "Fix" in s.save_msg.text()
+    assert "twice" in s.key_status["toggle_boost"].text()

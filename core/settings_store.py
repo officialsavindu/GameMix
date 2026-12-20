@@ -32,6 +32,8 @@ class AppSettings:
     speech_attack_ms: int = 150
     silence_release_ms: int = 1000
     hotkeys: dict = field(default_factory=lambda: dict(DEFAULT_HOTKEYS))
+    # action -> True: block the key so the foreground app/game never receives it
+    hotkey_suppress: dict = field(default_factory=lambda: {a: False for a in DEFAULT_HOTKEYS})
     launch_on_startup: bool = False
     minimize_to_tray: bool = True
     start_minimized: bool = False
@@ -42,12 +44,15 @@ class AppSettings:
     def validated(self) -> "AppSettings":
         hk = dict(DEFAULT_HOTKEYS)
         hk.update({k: str(v) for k, v in (self.hotkeys or {}).items() if k in DEFAULT_HOTKEYS})
+        sup = {a: False for a in DEFAULT_HOTKEYS}
+        sup.update({k: bool(v) for k, v in (self.hotkey_suppress or {}).items() if k in DEFAULT_HOTKEYS})
         return replace(
             self,
             vad_sensitivity=max(0, min(3, int(self.vad_sensitivity))),
             speech_attack_ms=max(40, min(1000, int(self.speech_attack_ms))),
             silence_release_ms=max(200, min(10000, int(self.silence_release_ms))),
             hotkeys=hk,
+            hotkey_suppress=sup,
             discord_process_names=tuple(n.lower() for n in self.discord_process_names),
             game_poll_interval_s=max(1.0, min(30.0, float(self.game_poll_interval_s))),
         )

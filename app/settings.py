@@ -5,13 +5,13 @@ from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QKeySequenceEdit, QPushButton, QScrollArea,
-                               QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QKeySequenceEdit, QMessageBox, QPushButton,
+                               QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from app import theme
-from app.widgets import Card, PercentSlider, SwitchRow, label
+from app.widgets import Card, PercentSlider, SwitchRow, ToggleSwitch, label
 from core.controller import GameMixController
-from core.hotkey_manager import find_conflicts
+from core.hotkey_manager import HotkeyError, find_conflicts, is_single_key, parse_hotkey
 from core.profile_manager import ProfileError
 from core.settings_store import DEFAULT_HOTKEYS, HOTKEY_LABELS
 from core.vad import SENSITIVITY_LABELS
@@ -112,15 +112,29 @@ class SettingsPage(QWidget):
 
         # Shortcuts
         keys = Card("Global shortcuts")
-        keys.body.addWidget(label("Click a box and press the new combination. Shortcuts work while gaming; "
-                                  "use Ctrl / Alt / Win so they don't block game keys.", "Caption", wrap=True))
+        keys.body.addWidget(label("Click a box and press a key or a combination. Single keys like M are allowed, "
+                                  "and shortcuts work while a game or any other app is focused.", "Caption", wrap=True))
+        self.notice = label(
+            "<b>Single keys work everywhere, including while you type.</b> Pressing M in game chat or Discord "
+            "also mutes your music (Shift+M, a capital M, doesn't trigger it).<br><br>"
+            "<b>Pass-through</b> (default): the game still gets the key, so M may also open your in-game map.<br>"
+            "<b>Block key</b>: GameMix swallows the key, so the game and every other app stop receiving it "
+            "while GameMix is running.<br><br>"
+            "Shortcuts are ignored while the GameMix window itself is focused. Games running as administrator "
+            "can't be seen unless GameMix also runs as administrator.", "Notice", wrap=True)
+        self.notice.setTextFormat(Qt.TextFormat.RichText)
+        keys.body.addWidget(self.notice)
         kgrid = QGridLayout()
         kgrid.setHorizontalSpacing(14)
         kgrid.setVerticalSpacing(8)
+        for col, text in ((0, "ACTION"), (1, "SHORTCUT"), (3, "BLOCK KEY"), (4, "STATUS")):
+            kgrid.addWidget(label(text, "GridHead"), 0, col)
         self.key_edits: dict[str, QKeySequenceEdit] = {}
+        self.key_block: dict[str, ToggleSwitch] = {}
         self.key_status: dict[str, object] = {}
         self._focus_watcher = _FocusWatcher(self)
-        for r, action in enumerate(DEFAULT_HOTKEYS):
+        can_block = self.c.hotkeys_support_blocking
+        for r, action in enumerate(DEFAULT_HOTKEYS, start=1):
             kgrid.addWidget(label(HOTKEY_LABELS[action], "RowLabel"), r, 0)
             edit = QKeySequenceEdit()
             if hasattr(edit, "setMaximumSequenceLength"):
@@ -134,11 +148,19 @@ class SettingsPage(QWidget):
             clear.setObjectName("Ghost")
             clear.clicked.connect(lambda _=False, e=edit: e.clear())
             kgrid.addWidget(clear, r, 2)
-            status = label("", "Caption")
-            status.setMinimumWidth(220)
+            block = ToggleSwitch()
+            block.setEnabled(can_block)
+            block.setToolTip("On: other apps and games never receive this key while GameMix runs.\n"
+                             "Off: GameMix reacts and the key still reaches your game."
+                             if can_block else "Blocking isn't available with the current shortcut backend.")
+            block.toggled.connect(self._validate_keys)
+            self.key_block[action] = block
+            kgrid.addWidget(block, r, 3, Qt.AlignmentFlag.AlignHCenter)
+            status = label("", "Caption", wrap=True)
+            status.setMinimumWidth(240)
             self.key_status[action] = status
-            kgrid.addWidget(status, r, 3)
-        kgrid.setColumnStretch(3, 1)
+            kgrid.addWidget(status, r, 4)
+        kgrid.setColumnStretch(4, 1)
         keys.body.addLayout(kgrid)
         restore = QPushButton("Restore default shortcuts")
         restore.setObjectName("Ghost")
@@ -147,6 +169,7 @@ class SettingsPage(QWidget):
         rrow.addWidget(restore)
         rrow.addStretch(1)
         keys.body.addLayout(rrow)
+        self.confirm_block = self._confirm_block_dialog  # replaceable in tests
         root.addWidget(keys)
 
         # App
@@ -190,6 +213,10 @@ class SettingsPage(QWidget):
             edit.blockSignals(True)
             edit.setKeySequence(QKeySequence(cfg.hotkeys.get(action, "")))
             edit.blockSignals(False)
+            block = self.key_block[action]
+            block.blockSignals(True)
+            block.setChecked(bool(cfg.hotkey_suppress.get(action)))
+            block.blockSignals(False)
         from adapters.windows_startup import is_launch_on_startup_enabled
 
         self.sw_startup.setChecked(cfg.launch_on_startup or is_launch_on_startup_enabled())
@@ -204,33 +231,84 @@ class SettingsPage(QWidget):
         return {a: e.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
                 for a, e in self.key_edits.items()}
 
+    def _blocks(self) -> dict[str, bool]:
+        return {a: sw.isChecked() for a, sw in self.key_block.items()}
+
+    def _describe(self, action: str, text: str) -> tuple[str, str]:
+        """(note, colour) for a valid binding: explains single-key and blocking behaviour."""
+        try:
+            hk = parse_hotkey(text, self.c.hotkeys_support_single_keys)
+        except HotkeyError:
+            return "", theme.MUTED
+        blocked = self.key_block[action].isChecked() and self.c.hotkeys_support_blocking
+        if is_single_key(hk) and blocked:
+            return f"Blocks {hk.display} in every other app", theme.WARNING
+        if is_single_key(hk):
+            return f"Single key: {hk.display} also reaches your game", theme.MUTED
+        if blocked:
+            return "Blocked from other apps", theme.MUTED
+        return "", theme.MUTED
+
     def _validate_keys(self, *_args) -> bool:
-        errors = find_conflicts(self._bindings())
-        for action, status in self.key_status.items():
+        errors = find_conflicts(self._bindings(), self.c.hotkeys_support_single_keys)
+        for action, text in self._bindings().items():
+            status = self.key_status[action]
             if action in errors:
                 status.setText(errors[action])
                 status.setStyleSheet(f"color: {theme.DANGER};")
+            elif text:
+                note, colour = self._describe(action, text)
+                status.setText(note)
+                status.setStyleSheet(f"color: {colour};")
             else:
-                status.setText("")
-                status.setStyleSheet("")
+                status.setText("Disabled")
+                status.setStyleSheet(f"color: {theme.DIM};")
         return not errors
 
     def show_registration(self, errors: dict) -> None:
-        bindings = self._bindings()
-        for action, status in self.key_status.items():
+        for action, text in self._bindings().items():
+            status = self.key_status[action]
             if action in errors:
                 status.setText(f"⚠ {errors[action]}")
                 status.setStyleSheet(f"color: {theme.DANGER};")
-            elif bindings.get(action):
-                status.setText("✓ Active")
-                status.setStyleSheet(f"color: {theme.SUCCESS};")
+            elif text:
+                note, colour = self._describe(action, text)
+                status.setText("✓ Active" + (f" · {note}" if note else ""))
+                status.setStyleSheet(f"color: {theme.WARNING if colour == theme.WARNING else theme.SUCCESS};")
             else:
                 status.setText("Disabled")
                 status.setStyleSheet(f"color: {theme.DIM};")
 
+    def _newly_blocked_single_keys(self) -> list[str]:
+        """Single keys the user is about to start blocking (needs confirmation)."""
+        old = self.c.settings.get()
+        result = []
+        for action, text in self._bindings().items():
+            if not text or not self.key_block[action].isChecked():
+                continue
+            try:
+                hk = parse_hotkey(text, self.c.hotkeys_support_single_keys)
+            except HotkeyError:
+                continue
+            already = old.hotkey_suppress.get(action) and old.hotkeys.get(action) == text
+            if is_single_key(hk) and not already:
+                result.append(hk.display)
+        return result
+
+    def _confirm_block_dialog(self, keys: list[str]) -> bool:
+        names = ", ".join(keys)
+        answer = QMessageBox.warning(
+            self, "Block keys from other apps?",
+            f"GameMix will swallow {names}. Your games, chat and every other app will stop "
+            f"receiving {'these keys' if len(keys) > 1 else 'this key'} while GameMix is running.\n\n"
+            "For example, if M opens your map in a game, it won't any more.\n\nBlock anyway?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
+
     def _restore_default_keys(self) -> None:
         for action, edit in self.key_edits.items():
             edit.setKeySequence(QKeySequence(DEFAULT_HOTKEYS[action]))
+            self.key_block[action].setChecked(False)
 
     def _resume_if_no_focus(self) -> None:
         if not any(e.hasFocus() for e in self.key_edits.values()):
@@ -240,6 +318,10 @@ class SettingsPage(QWidget):
     def save(self) -> None:
         if not self._validate_keys():
             self._msg("Fix the highlighted shortcuts first.", False)
+            return
+        newly_blocked = self._newly_blocked_single_keys()
+        if newly_blocked and not self.confirm_block(newly_blocked):
+            self._msg("Not saved. Turn off Block key, or confirm to block those keys.", False)
             return
         try:
             d = self.c.profiles.default_profile()
@@ -256,6 +338,7 @@ class SettingsPage(QWidget):
             speech_attack_ms=self.attack.value(),
             silence_release_ms=self.release.value(),
             hotkeys=self._bindings(),
+            hotkey_suppress=self._blocks(),
             launch_on_startup=self.sw_startup.isChecked(),
             minimize_to_tray=self.sw_tray.isChecked(),
             start_minimized=self.sw_start_min.isChecked(),
@@ -266,7 +349,7 @@ class SettingsPage(QWidget):
         import sys
 
         startup_ok = set_launch_on_startup(cfg.launch_on_startup) if sys.platform == "win32" else True
-        errors = self.c.apply_hotkeys(cfg.hotkeys)
+        errors = self.c.apply_hotkeys(cfg.hotkeys, cfg.hotkey_suppress)
         self.show_registration(errors)
         if errors:
             self._msg("Saved, but some shortcuts couldn't be registered (see above).", False)

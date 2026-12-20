@@ -30,6 +30,22 @@ PASS or FAIL. For any FAIL, include `%APPDATA%\GameMix\logs\gamemix.log`.
 - [ ] Shortcuts work while a game is in the foreground (try in Valorant/Roblox)
 - [ ] Fades sound smooth (no clicks)
 
+## 4b. Single-key shortcuts (keyboard hook)
+Set Settings → Global shortcuts to M / B / R / P and press Save.
+- [ ] Dashboard/Settings show **✓ Active** for all four (no "Shortcuts unavailable" error)
+- [ ] In a game, **tap M** → MUTED. Tap again → back. One tap = one toggle
+- [ ] **Hold M** for 3 seconds → toggles only once (no flicker from key repeat)
+- [ ] Pass-through (Block key off): M also does its normal in-game action (e.g. opens the map)
+- [ ] Turn **Block key** on for M → a confirmation appears. Confirm → in-game M no longer does anything, GameMix still mutes
+- [ ] With M blocked, typing "m" in Notepad/Discord types nothing. Turn Block key off → typing works again
+- [ ] Shift+M (capital M) while typing does **not** mute
+- [ ] With the GameMix window focused, typing in the profile name box does not trigger shortcuts
+- [ ] Ctrl+Alt+G (combo) still shows/hides the window
+- [ ] Two actions set to the same key → error shown, Save refused
+- [ ] Game running **as administrator** (if you have one): note whether shortcuts work in it (expected: no)
+- [ ] Typing feels normal everywhere (no lag) with GameMix running and Discord ducking active
+- [ ] Exit GameMix → keys behave normally again (hook removed)
+
 ## 5. Discord voice ducking (Windows 11 / build 20348+)
 - [ ] Discord open, not in a call → status *Listening* or *Waiting*, no ducking
 - [ ] Friend talks in voice → DUCKING (20%) within ~0.2–0.3 s
@@ -54,7 +70,6 @@ PASS or FAIL. For any FAIL, include `%APPDATA%\GameMix\logs\gamemix.log`.
 
 ## 7. Settings
 - [ ] Setting two actions to the same shortcut shows an error and Save is refused
-- [ ] A shortcut owned by another app shows *Already used by another application*
 - [ ] Recording a new shortcut in the box works (global shortcuts pause while typing)
 - [ ] *Launch on startup* → sign out and back in → GameMix is in the tray
 - [ ] *Start minimised* → launches to the tray only

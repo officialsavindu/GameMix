@@ -68,6 +68,10 @@ QPushButton#NavButton:checked {{ color: {TEXT};
 #HeroCard {{ border: 1px solid {BORDER}; border-radius: 20px;
     background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #13213A, stop:0.55 #0F1726, stop:1 #0C121C); }}
 
+#Notice {{ background: rgba(245,165,36,0.08); border: 1px solid rgba(245,165,36,0.35);
+          border-radius: 12px; padding: 12px 14px; font-size: 12px; color: {TEXT}; }}
+#GridHead {{ color: {DIM}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
+
 /* Pills */
 #Pill {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 12px; padding: 3px 12px; min-height: 18px;
         font-size: 12px; font-weight: 600; }}

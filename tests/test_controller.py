@@ -121,3 +121,25 @@ def test_bootstrap_demo_mode_builds_and_runs(tmp_path):
         assert wait_until(lambda: ctl.state().discord_speaking, timeout=6)
     finally:
         ctl.shutdown()
+
+
+def test_single_key_hotkeys_with_blocking_from_settings(rig):
+    ctl, mock, _, settings, backend = rig
+    settings.update(hotkeys={"toggle_mute": "M", "toggle_boost": "B"}, hotkey_suppress={"toggle_mute": True})
+    assert ctl.apply_hotkeys(settings.get().hotkeys) == {}
+    blocked = {backend.active[h][1]: backend.suppressed[h] for h in backend.active}
+    assert blocked[ord("M")] is True and blocked[ord("B")] is False
+    backend.press(0, ord("M")); assert vol(mock, 0.0)
+    backend.press(0, ord("M")); assert vol(mock, 0.70)
+    backend.press(0, ord("B")); assert vol(mock, 0.85)
+
+
+def test_suspend_and_resume_keep_blocking_choice(rig):
+    ctl, _, _, settings, backend = rig
+    settings.update(hotkeys={"toggle_mute": "M"}, hotkey_suppress={"toggle_mute": True})
+    ctl.suspend_hotkeys()
+    assert backend.active == {}
+    ctl.resume_hotkeys()
+    flags = {backend.active[h][1]: backend.suppressed[h] for h in backend.active}
+    assert flags[ord("M")] is True
+    assert sum(flags.values()) == 1  # only the blocked one

@@ -86,6 +86,16 @@ def test_settings_defaults_and_save(tmp_path):
     assert again.silence_release_ms == 1500
     assert again.hotkeys["toggle_mute"] == "Ctrl+Shift+M"
     assert again.hotkeys["toggle_boost"] == "Ctrl+Alt+D"
+    assert again.hotkey_suppress == {a: False for a in DEFAULT_HOTKEYS}
+
+
+def test_hotkey_suppress_persists_and_ignores_unknown_actions(tmp_path):
+    db = Database(tmp_path / "k.db")
+    SettingsStore(db).update(hotkeys={"toggle_mute": "M"}, hotkey_suppress={"toggle_mute": True, "bogus": True})
+    db.close()
+    again = SettingsStore(Database(tmp_path / "k.db")).get()
+    assert again.hotkeys["toggle_mute"] == "M"
+    assert again.hotkey_suppress["toggle_mute"] is True and "bogus" not in again.hotkey_suppress
 
 
 def test_migrations_idempotent(tmp_path):

@@ -1,4 +1,7 @@
-"""Win32 RegisterHotKey backend with a dedicated message-loop thread.
+"""Legacy Win32 RegisterHotKey backend with a dedicated message-loop thread.
+
+GameMix now uses adapters/windows_keyboard_hook.py by default. This backend is
+kept as an alternative: it needs Ctrl/Alt/Win combos and always consumes the key.
 
 RegisterHotKey(NULL, ...) posts WM_HOTKEY to the *registering thread's* queue,
 so all register/unregister calls are marshalled onto one thread here.
@@ -21,6 +24,9 @@ WM_HOTKEY, WM_QUIT, WM_APP = 0x0312, 0x0012, 0x8000
 
 
 class Win32HotkeyBackend:
+    supports_single_keys = False
+    supports_suppress = False  # RegisterHotKey always consumes the combination
+
     def __init__(self) -> None:
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -86,7 +92,7 @@ class Win32HotkeyBackend:
         self._user32.PostThreadMessageW(self._tid, WM_APP, 0, 0)
         return fut.result(timeout=3)
 
-    def register(self, hotkey_id: int, modifiers: int, vk: int) -> Optional[str]:
+    def register(self, hotkey_id: int, modifiers: int, vk: int, suppress: bool = False) -> Optional[str]:
         def do() -> Optional[str]:
             if self._user32.RegisterHotKey(None, hotkey_id, modifiers, vk):
                 self._active.add(hotkey_id)
